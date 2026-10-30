@@ -48,10 +48,18 @@ body {
   padding: calc(16px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(16px + env(safe-area-inset-bottom)) env(safe-area-inset-left);
 }
 
-/* Animated gradient background */
+/* Animated gradient background.
+   Runs past the bottom safe area: on an iPhone home-screen app, iOS first
+   sizes fixed layers short of the home-indicator strip, which showed as a
+   black bar at the bottom until the page was scrolled. */
 .bg-gradient {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * env(safe-area-inset-bottom));
+  min-height: 100vh;
+  min-height: 100lvh;
   z-index: -2;
   background: radial-gradient(circle at 15% 20%, #2e3f6e 0%, transparent 50%),
               radial-gradient(circle at 85% 75%, #51437e 0%, transparent 50%),
@@ -89,7 +97,12 @@ body {
 /* Floating particles */
 .particles {
   position: fixed;
-  inset: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: calc(-1 * env(safe-area-inset-bottom)); /* same black-bar fix as .bg-gradient */
+  min-height: 100vh;
+  min-height: 100lvh;
   overflow: hidden;
   z-index: -1;
   pointer-events: none;
