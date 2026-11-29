@@ -993,12 +993,15 @@ body {
   to { transform: scale(1.08); }
 }
 
+/* Ring sizes off both width and height so it fits a short folded screen and
+   grows on a big unfolded one. The countdown inside scales with it (cqi). */
 .ring-wrap {
   position: relative;
-  width: 340px;
-  height: 340px;
-  max-width: 82vw;
-  max-height: 82vw;
+  container-type: inline-size;
+  width: min(340px, 82vw, 46vh);
+  width: min(340px, 82vw, 46dvh);
+  aspect-ratio: 1;
+  flex-shrink: 0;
 }
 .ring-wrap svg {
   width: 100%;
@@ -1049,6 +1052,7 @@ body {
 }
 .count {
   font-size: 108px;
+  font-size: 32cqi;
   font-weight: 900;
   font-variant-numeric: tabular-nums;
   line-height: 1;
@@ -1252,11 +1256,60 @@ body {
   .app { padding: 16px; }
   .setup { padding: 24px 20px; }
   .phase-label { font-size: 38px; letter-spacing: 4px; }
-  .count { font-size: 84px; }
-  .ring-wrap { width: 280px; height: 280px; }
+  .count { font-size: 84px; font-size: 30cqi; }
+  .ring-wrap { width: min(280px, 82vw, 46vh); width: min(280px, 82vw, 46dvh); }
   .field input { font-size: 28px; }
   .done h2 { font-size: 36px; }
   .sub-row { margin-left: 6px; }
+}
+
+/* ------ Foldables (iPhone Duo) ------
+   Timer wrappers are invisible on phones (display: contents), so the timer
+   stacks like before. */
+.timer-main, .timer-side { display: contents; }
+
+/* Folded outer screen / any short screen: tighten so the timer fits without scrolling */
+@media (max-height: 700px) {
+  body { padding-top: calc(8px + env(safe-area-inset-top)); padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+  .app { padding: 12px; }
+  .timer-screen { gap: 12px; }
+  .phase-label { font-size: 32px; letter-spacing: 3px; }
+  .set-indicator { padding: 6px 14px; }
+  .scrub-hint { display: none; }
+  .team-logo { width: min(48vw, 200px); margin-bottom: 10px; }
+}
+
+/* Unfolded inner screen: wider page, side-by-side home cards, bigger ring */
+@media (min-width: 760px) {
+  .app { max-width: 1040px; padding: 32px; }
+  .home-screen, #setup, .done { max-width: 720px; margin-left: auto; margin-right: auto; }
+  .mode-choices { flex-direction: row; }
+  .mode-card { flex: 1; }
+  .timer-screen { max-width: 640px; margin: 0 auto; }
+  .phase-label { font-size: 60px; }
+  .ring-wrap { width: min(520px, 70vw, 44vh); width: min(520px, 70vw, 44dvh); }
+  .count { font-size: 30cqi; }
+}
+
+/* Unfolded in landscape (and phones turned sideways): two-column timer,
+   ring on the left, controls on the right */
+@media (min-width: 760px) and (orientation: landscape) {
+  .timer-screen { max-width: none; }
+  .timer-screen.active {
+    flex-direction: row;
+    align-items: center;
+    gap: 40px;
+  }
+  .timer-main, .timer-side {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    min-width: 0;
+  }
+  .timer-main { flex: 1.15; }
+  .timer-side { flex: 1; }
+  .ring-wrap { width: min(520px, 44vw, 62vh); width: min(520px, 44vw, 62dvh); }
 }
 
 .last-updated {
@@ -1363,7 +1416,7 @@ body {
       <summary class="app-footer-title">Getting the most out of it</summary>
       <ul>
         <li><b>Keep this screen open</b> during your set &mdash; it stays awake on its own, and the 5-4-3-2-1 beeps (plus a vibration buzz on Android phones) keep you on pace even over loud music.</li>
-        <li><b>Music:</b> paste any YouTube link or tap <b>Sample Mix</b> for a clean, non-explicit EDM loop. For fully ad-free audio, play from the YouTube app and leave this timer on screen.</li>
+        <li><b>Music:</b> paste any YouTube link or tap <b>Sample Mix</b> for a clean, non-explicit EDM loop. Or leave the link empty and play from Spotify, Apple Music, or the YouTube app &mdash; your music keeps going under the beeps. Heads-up: on iPhone the beeps follow the silent switch, so turn silent mode off to hear them.</li>
         <li><b>Add to Home Screen</b> for a full-screen app icon. Step away to another app mid-set and the timer picks right back up at the correct time the moment you return.</li>
         <li><b>Drag the progress bar</b> during a workout to jump to any point &mdash; the countdown follows along.</li>
       </ul>
@@ -1372,6 +1425,7 @@ body {
 
   <!-- Timer -->
   <div class="timer-screen" id="timerScreen">
+    <div class="timer-main">
     <div class="set-indicator"><span id="unitLabel">Set</span> <strong id="curSet">1</strong> / <strong id="totSet">8</strong></div>
     <div class="phase-label" id="phaseLabel">WORK</div>
 
@@ -1387,7 +1441,9 @@ body {
         <div class="count-sub" id="countSub">seconds</div>
       </div>
     </div>
+    </div>
 
+    <div class="timer-side">
     <div class="lap-strip" id="lapStrip"></div>
 
     <input type="range" class="scrubber" id="scrubber" min="0" max="1000" value="0" step="1" aria-label="Workout progress — drag to scrub">
@@ -1407,6 +1463,7 @@ body {
     </div>
     <div class="youtube-wrap hidden" id="ytWrap"><div id="yt-player"></div></div>
     <div class="yt-unmute-hint" id="ytUnmuteHint">No sound? Tap the player above and hit <b>unmute</b> 🔊</div>
+    </div>
   </div>
 
   <!-- Done -->
@@ -1422,6 +1479,18 @@ body {
 </div>
 
 <script>
+// ---------- Audio session (iOS) ----------
+// 'ambient' lets the beeps and the spoken countdown mix with music from other
+// apps (Spotify, Apple Music, the YouTube app). The default session takes over
+// the audio and stops their music. Trade-off: ambient sound follows the silent
+// switch, so the beeps go quiet when the phone is on silent.
+// When the in-app YouTube player is used we switch back to 'auto' so it plays
+// like normal media; stop/finish return to 'ambient'.
+function setAudioSession(type) {
+  try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {}
+}
+setAudioSession('ambient');
+
 // ---------- Audio (Web Audio beeps) ----------
 let audioCtx = null;
 let masterGain = null;
@@ -1865,7 +1934,13 @@ function startMusicForSession() {
   const rawUrl = $('ytInput').value.trim();
   const ytConfig = parseYouTube(rawUrl);
   clearPreload();
-  if (!ytConfig) { $('ytWrap').classList.add('hidden'); setMusicStatus('', 'No music &mdash; add a YouTube URL on the setup screen.'); return; }
+  if (!ytConfig) {
+    setAudioSession('ambient'); // keep music from other apps playing
+    $('ytWrap').classList.add('hidden');
+    setMusicStatus('', 'No music &mdash; add a YouTube URL on the setup screen.');
+    return;
+  }
+  setAudioSession('auto'); // in-app YouTube music plays as normal media
   // Always create a fresh, UN-muted player on Start. (Reusing the muted setup-screen
   // preview re-parents its iframe, which reloads it and resets it back to muted.)
   initYouTube(ytConfig, rawUrl);
@@ -2190,6 +2265,7 @@ function stop() {
   musicPause();
   stopVoice();
   releaseWakeLock();
+  setAudioSession('ambient');
   $('timerScreen').classList.remove('active');
   $('setup').classList.remove('hidden');
   setBg('');
@@ -2201,8 +2277,9 @@ function finish() {
   state.paused = false;
   clearInterval(state.intervalId);
   stopVoice();
-  beepDone();
   musicPause();
+  setAudioSession('ambient');
+  beepDone();
   releaseWakeLock();
   const mm = Math.floor(state.total / 60);
   const ss = Math.floor(state.total % 60);
@@ -2453,7 +2530,7 @@ render();
       name: 'MTEAM HIIT Timer', short_name: 'MTEAM HIIT',
       description: 'Interval workout timer with music, beeps, and a prep countdown.',
       start_url: '.', scope: '.', display: 'standalone',
-      background_color: '#0a0a1a', theme_color: '#0a0a1a', orientation: 'portrait',
+      background_color: '#0a0a1a', theme_color: '#0a0a1a', orientation: 'any', // foldables: let the inner screen use either orientation
       icons: [
         { src: icon192, sizes: '192x192', type: 'image/png', purpose: 'any maskable' },
         { src: icon512, sizes: '512x512', type: 'image/png', purpose: 'any maskable' }
