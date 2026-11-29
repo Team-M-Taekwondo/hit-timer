@@ -1486,10 +1486,18 @@ body {
 // switch, so the beeps go quiet when the phone is on silent.
 // When the in-app YouTube player is used we switch back to 'auto' so it plays
 // like normal media; stop/finish return to 'ambient'.
+let audioSessionType = 'auto';
 function setAudioSession(type) {
+  audioSessionType = type;
   try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {}
 }
 setAudioSession('ambient');
+// iOS text-to-speech ignores the ambient session and stops other apps' music,
+// so it's only used where that can't happen (no Audio Session API, or the
+// in-app YouTube player already owns the audio).
+function speechAllowed() {
+  return !navigator.audioSession || audioSessionType !== 'ambient';
+}
 
 // ---------- Audio (Web Audio beeps) ----------
 let audioCtx = null;
@@ -1511,6 +1519,7 @@ function ensureAudio() {
     comp.release.value = 0.2;
     masterGain.connect(comp);
     comp.connect(audioCtx.destination);
+    decodeCountClips();
   }
   if (audioCtx.state === 'suspended') audioCtx.resume();
   return audioCtx;
@@ -1558,7 +1567,36 @@ const beepDone = () => {
   buzz([0, 220, 100, 220, 100, 380]);
 };
 
-// Spoken English countdown (Web Speech API) — "5, 4, 3, 2, 1", drill-tempo style.
+// Spoken countdown clips (sounds/count-1.wav … count-5.wav), played through
+// Web Audio so they share the beeps' ambient session and mix with music from
+// other apps. Fetched at load, decoded once the audio engine is unlocked.
+const countClipData = {}; // n -> ArrayBuffer waiting to be decoded
+const countClips = {};    // n -> decoded AudioBuffer
+[1, 2, 3, 4, 5].forEach(n => {
+  fetch('sounds/count-' + n + '.wav')
+    .then(r => (r.ok ? r.arrayBuffer() : null))
+    .then(buf => { if (buf) { countClipData[n] = buf; decodeCountClips(); } })
+    .catch(() => {});
+});
+function decodeCountClips() {
+  if (!audioCtx) return;
+  Object.keys(countClipData).forEach(n => {
+    const buf = countClipData[n];
+    delete countClipData[n];
+    audioCtx.decodeAudioData(buf, ab => { countClips[n] = ab; }, () => {});
+  });
+}
+function playCountClip(n) {
+  const ab = countClips[n];
+  if (!ab || !audioCtx || !masterGain) return false;
+  const src = audioCtx.createBufferSource();
+  src.buffer = ab;
+  src.connect(masterGain);
+  src.start();
+  return true;
+}
+
+// Fallback spoken countdown (Web Speech API) — only where speechAllowed().
 // Pick the most natural voice the device actually has, instead of the robotic default.
 let preferredVoice = null;
 function pickVoice() {
@@ -1585,7 +1623,7 @@ if ('speechSynthesis' in window) {
 }
 function primeVoice() {
   try {
-    if (!('speechSynthesis' in window)) return;
+    if (!('speechSynthesis' in window) || !speechAllowed()) return;
     if (!preferredVoice) pickVoice();
     // Unlock TTS inside the Start gesture — iOS/Chrome need a gesture-initiated first call.
     const u = new SpeechSynthesisUtterance(' ');
@@ -1595,8 +1633,9 @@ function primeVoice() {
   } catch (e) {}
 }
 function say(text) {
+  if (playCountClip(text)) return;
   try {
-    if (!('speechSynthesis' in window)) return;
+    if (!('speechSynthesis' in window) || !speechAllowed()) return;
     const u = new SpeechSynthesisUtterance(String(text));
     if (preferredVoice) { u.voice = preferredVoice; u.lang = preferredVoice.lang; }
     else u.lang = 'en-US';
@@ -2221,11 +2260,11 @@ function start() {
   $('pauseBtn').textContent = 'Pause';
 
   ensureAudio();
-  primeVoice();
   render();
   requestWakeLock();
 
-  startMusicForSession();
+  startMusicForSession(); // sets the audio session, so it goes before primeVoice
+  primeVoice();
 
   if (state.intervalId) clearInterval(state.intervalId);
   state.intervalId = setInterval(tick, 200);
