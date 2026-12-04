@@ -1402,7 +1402,7 @@ body {
     <div class="music-section">
       <label class="music-section-label">Workout music (optional)</label>
       <div class="music-input-wrap">
-        <input type="text" id="ytInput" placeholder="Paste a YouTube playlist URL, or a single video (will loop)">
+        <input type="text" id="ytInput" autocomplete="off" placeholder="Paste a YouTube playlist URL, or a single video (will loop)">
         <button type="button" class="sample-btn" id="sampleBtn" title="Load clean NCS workout tracks">Sample Mix</button>
       </div>
       <div class="yt-preload" id="ytPreloadArea">
@@ -1492,11 +1492,19 @@ function setAudioSession(type) {
   try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {}
 }
 setAudioSession('ambient');
-// iOS text-to-speech ignores the ambient session and stops other apps' music,
-// so it's only used where that can't happen (no Audio Session API, or the
-// in-app YouTube player already owns the audio).
+// Text-to-speech stops other apps' music on iPhone (with or without the Audio
+// Session API), so it's only used while the in-app YouTube player already owns
+// the audio. Otherwise the countdown uses the recorded clips, or a beep.
 function speechAllowed() {
-  return !navigator.audioSession || audioSessionType !== 'ambient';
+  return audioSessionType === 'auto';
+}
+// After a session, pause the audio engine so iOS hands the audio back to
+// Spotify / YouTube. ensureAudio() resumes it on the next Start.
+function releaseAudio(delayMs = 0) {
+  setTimeout(() => {
+    if (state.running || !audioCtx || audioCtx.state !== 'running') return;
+    audioCtx.suspend().catch(() => {});
+  }, delayMs);
 }
 
 // ---------- Audio (Web Audio beeps) ----------
@@ -1635,6 +1643,7 @@ function primeVoice() {
 function say(text) {
   if (playCountClip(text)) return;
   try {
+    // Clip not loaded and speech would stop the user's music: the tick's beep covers it.
     if (!('speechSynthesis' in window) || !speechAllowed()) return;
     const u = new SpeechSynthesisUtterance(String(text));
     if (preferredVoice) { u.voice = preferredVoice; u.lang = preferredVoice.lang; }
@@ -2305,6 +2314,7 @@ function stop() {
   stopVoice();
   releaseWakeLock();
   setAudioSession('ambient');
+  releaseAudio();
   $('timerScreen').classList.remove('active');
   $('setup').classList.remove('hidden');
   setBg('');
@@ -2319,6 +2329,7 @@ function finish() {
   musicPause();
   setAudioSession('ambient');
   beepDone();
+  releaseAudio(1500); // after the fanfare (~1.1s) finishes
   releaseWakeLock();
   const mm = Math.floor(state.total / 60);
   const ss = Math.floor(state.total % 60);
